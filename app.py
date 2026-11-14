@@ -158,21 +158,33 @@ if not df_historical.empty:
         st.metric(label="Total Processed Invoices", value=len(df_historical))
         
     with kpi2:
-        # Try to calculate global spending if numerical data exists
         try:
-            # Clean string symbols like $, commas out to calculate sum
-            clean_amounts = df_historical['Total Amount Due'].str.replace('$', '').str.replace(',', '').astype(float)
+            # Match the exact lowercase column name 'total_amount_due'
+            clean_amounts = (
+                df_historical['total_amount_due']
+                .astype(str)
+                .str.replace('$', '', regex=False)
+                .str.replace(',', '', regex=False)
+                .astype(float)
+            )
             total_spend = f"${clean_amounts.sum():,.2f}"
-        except:
+        except Exception:
             total_spend = "Data Formatting Pending"
         st.metric(label="Total Logged Expenditure", value=total_spend)
         
     with kpi3:
-        # Find the most frequent shipping destination
-        top_dest = df_historical['Destination'].mode().values[0] if not df_historical['Destination'].empty else "N/A"
-        st.metric(label="Top Logistics Corridor", value=str(top_dest))
+        # Match the exact lowercase column name 'destination' and grab the first result [0]
+        if 'destination' in df_historical.columns and not df_historical['destination'].dropna().empty:
+            top_dest = str(df_historical['destination'].mode().values[0])
+        else:
+            top_dest = "N/A"
+        st.metric(label="Top Logistics Corridor", value=top_dest)
 
     st.write("") # Spacer
-    st.dataframe(df_historical, use_container_width=True)
+    
+    # Format column headers nicely for the final table display
+    display_df = df_historical.copy()
+    display_df.columns = [col.replace('_', ' ').title() for col in display_df.columns]
+    st.dataframe(display_df, use_container_width=True)
 else:
     st.info("The database is currently empty. Upload an invoice to begin logging data.")
