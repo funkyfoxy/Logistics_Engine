@@ -1,10 +1,11 @@
 import streamlit as st
 import json
 import os
+import re
+import uuid
 import sqlite3
 import pandas as pd
 from dotenv import load_dotenv
-from openai import OpenAI
 from extractor import extract_data_from_pdf
 
 # Load the secret vault
@@ -13,7 +14,7 @@ load_dotenv()
 # Configure the web page to be wider and more enterprise-like
 st.set_page_config(page_title="Logistics Engine", page_icon="📦", layout="wide")
 
-# Upgraded Database Initialization with Workspace Isolation & JSON column
+# Database Initialization with Workspace Isolation & JSON column
 def init_db():
     conn = sqlite3.connect('logistics_ledger.db')
     c = conn.cursor()
@@ -34,7 +35,7 @@ def init_db():
 
 init_db()
 
-# Upgraded Saving Function with Workspace Isolation
+# Saving Function with Workspace Isolation
 def save_invoice_to_db(invoice_data, filename, workspace_id):
     core_keys = {'invoice_number', 'destination', 'cargo_weight', 'total_amount_due'}
     extra_data = {k: v for k, v in invoice_data.items() if k not in core_keys}
@@ -56,7 +57,7 @@ def save_invoice_to_db(invoice_data, filename, workspace_id):
         ))
         conn.commit()
 
-# Upgraded Fetching Function filtered by Company Workspace Code
+# Fetching Function filtered by Company Workspace Code
 def get_all_invoices_upgraded(workspace_id):
     with sqlite3.connect('logistics_ledger.db') as conn:
         df = pd.read_sql_query(
@@ -112,7 +113,8 @@ if st.button("Process Invoices"):
         
         with st.spinner("Extracting and validating freight data..."):
             for uploaded_file in uploaded_files:
-                temp_file_path = f"temp_{uploaded_file.name}"
+                # GUARDRAIL: Unique UUID prefix prevents simultaneous upload collisions
+                temp_file_path = f"temp_{uuid.uuid4().hex}_{uploaded_file.name}"
                 with open(temp_file_path, "wb") as f:
                     f.write(uploaded_file.getbuffer())
     
@@ -161,21 +163,24 @@ if not df_historical.empty:
         
     with kpi2:
         try:
-            clean_amounts = (
-                df_historical['total_amount_due']
-                .astype(str)
-                .str.replace('$', '', regex=False)
-                .str.replace(',', '', regex=False)
-                .astype(float)
-            )
-            total_spend = f"${clean_amounts.sum():,.2f}"
+            # GUARDRAIL: Regex strips $, commas, and stray text like "USD" so math never breaks
+            def clean_currency(val):
+                cleaned = re.sub(r'[^0-9.]', '', str(val))
+                return float(cleaned) if cleaned else 0.0
+
+            total_spend_val = df_historical['total_amount_due'].apply(clean_currency).sum()
+            total_spend = f"${total_spend_val:,.2f}"
         except Exception:
             total_spend = "Data Formatting Pending"
         st.metric(label="Total Logged Expenditure", value=total_spend)
         
     with kpi3:
-        if 'destination' in df_historical.columns and not df_historical['destination'].dropna().empty:
-            top_dest = str(df_historical['destination'].mode().values[0])
+        # GUARDRAIL: Filter out 'N/A' so empty destinations don't become the top corridor
+        valid_dests = df_historical['destination'][
+            df_historical['destination'].notna() & (df_historical['destination'] != 'N/A')
+        ]
+        if not valid_dests.empty:
+            top_dest = str(valid_dests.mode().values[0])
         else:
             top_dest = "N/A"
         st.metric(label="Top Logistics Corridor", value=top_dest)
@@ -187,7 +192,7 @@ if not df_historical.empty:
     display_df.columns = [col.replace('_', ' ').title() for col in display_df.columns]
     st.dataframe(display_df, use_container_width=True)
     
-    # NEW GUARDRAIL: One-click CSV Export for Fleet Accounting
+    # GUARDRAIL: One-click CSV Export for Fleet Accounting
     csv_data = display_df.to_csv(index=False).encode('utf-8')
     st.download_button(
         label="📥 Export Ledger to CSV",
