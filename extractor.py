@@ -25,6 +25,10 @@ def extract_data_from_pdf(pdf_path, target_fields):
         print(f"PDF Read Error: {e}")
         return {"error": "Failed to read PDF file."}, "N/A"
 
+    # NEW GUARDRAIL: Catch scanned image/photo PDFs before calling OpenAI
+    if not extracted_text.strip():
+        return {"error": "SCANNED_PDF"}, "N/A"
+
     # TRUNCATION MOAT: Restrict text to roughly the first 3-4 pages to protect your wallet
     if len(extracted_text) > 15000:
         extracted_text = extracted_text[:15000] + "\n...[Text truncated for length safety]..."
@@ -64,7 +68,7 @@ def extract_data_from_pdf(pdf_path, target_fields):
         return fallback_data, extracted_text
         
     except Exception as e:
-        # NEW LINE: This prints the exact rejection reason to your cloud terminal
+        # Prints the exact rejection reason to your cloud terminal
         print(f"🚨 OPENAI REJECTION REASON: {str(e)}")
 
         # ARMOR: Dynamic Fallback if the API crashes
